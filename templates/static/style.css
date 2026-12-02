@@ -7,12 +7,14 @@ html {
 
 body {
 	font-family: 'DM Sans', sans-serif;
+	color: rgba(15, 23, 39, .65);
 }
 
 h1, h2, h3, h4, h5, h6 {
 	font-family: 'DM Sans', sans-serif;
 	font-weight: 700;
 	letter-spacing: 0;
+	color: rgba(15, 23, 39, .85);
 }
 
 h1 {
@@ -110,14 +112,20 @@ Header
 
 @media (max-width: 767px) {
 	.site-header {
-		justify-content: center;
+		padding: 1.3125rem 1.25rem;
 	}
 }
 
 .header-logo img {
 	display: block;
 	height: auto;
-	max-width: 186px;
+}
+
+@media (max-width: 767px) {
+	.header-logo img {
+		width: auto;
+		max-height: 30px;
+	}
 }
 
 @media (max-width: 767px) {
@@ -145,7 +153,7 @@ Header
 .header-menu a {
 	transition: color .25s;
 	font-weight: 500;
-	color: rgba(15, 23, 39, .85);
+	color: rgba(15, 23, 39, .65);
 	text-decoration: none;
 }
 
@@ -159,24 +167,15 @@ Content
 .site-content {
 	box-sizing: border-box;
 	margin: 0 auto;
-	max-width: 1580px;
-	padding: 4rem 2rem;
+	max-width: 100rem;
+	padding: 3rem 2rem;
 	position: relative;
 	width: 100%;
 }
 
-@media (min-width: 1024px) {
+@media (max-width: 767px) {
 	.site-content {
-		width: 85%;
-		padding-left: 0;
-		padding-right: 0;
-	}
-}
-
-@media (max-width: 1024px) {
-	.site-content {
-		padding-top: 2rem;
-		padding-bottom: 2rem;
+		padding: 2rem 1.25rem;
 	}
 }
 
