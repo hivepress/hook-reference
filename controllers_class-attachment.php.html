@@ -1,0 +1,692 @@
+<!DOCTYPE html>
+<html lang="en">
+	<head>
+	    <meta charset="utf-8">
+		<meta name="viewport" content="width=device-width, initial-scale=1">
+
+	    <title>Source: controllers/class-attachment.php | HivePress Hook Reference</title>
+
+	    <script src="scripts/prettify/prettify.js"> </script>
+	    <script src="scripts/prettify/lang-css.js"> </script>
+
+		<link rel="shortcut icon" href="favicon.png" />
+
+		<link rel="preconnect" href="https://fonts.googleapis.com">
+	    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+	    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&display=swap" rel="stylesheet">
+
+	    <link type="text/css" rel="stylesheet" href="styles/prettify-tomorrow.css">
+	    <link type="text/css" rel="stylesheet" href="styles/jsdoc-default.css">
+
+		<link type="text/css" rel="stylesheet" href="minireset.min.css">
+		<link type="text/css" rel="stylesheet" href="style.css">
+	</head>
+	<body>
+		<header class="site-header">
+			<div class="header-logo">
+				<a href="index.html"><img src="logo.svg" width="141" height="41" alt="HivePress Hook Reference" /></a>
+			</div>
+			<div class="header-menu">
+				<ul>
+					<li><a href="https://docs.hivepress.io/ai-assistant/" target="_blank">AI Assistant</a></li>
+					<li><a href="https://docs.hivepress.io/development/" target="_blank">Docs</a></li>
+					<li><a href="https://community.hivepress.io/" target="_blank">Community</a></li>
+				</ul>
+			</div>
+		</header>
+		<div class="site-content">
+			<main id="main" class="site-main">
+				
+				<h1 class="page-title">Source: controllers/class-attachment.php</h1>
+				
+				
+
+
+
+    
+    <section>
+        <article>
+            <pre class="prettyprint source linenums"><code>&lt;?php
+/**
+ * Attachment controller.
+ *
+ * @package HivePress\Controllers
+ */
+
+namespace HivePress\Controllers;
+
+use HivePress\Helpers as hp;
+use HivePress\Models;
+
+// Exit if accessed directly.
+defined( 'ABSPATH' ) || exit;
+
+/**
+ * Manages file attachments.
+ */
+final class Attachment extends Controller {
+
+	/**
+	 * Class constructor.
+	 *
+	 * @param array $args Controller arguments.
+	 */
+	public function __construct( $args = [] ) {
+		$args = hp\merge_arrays(
+			[
+				'routes' => [
+					'attachments_resource'     => [
+						'path' => '/attachments',
+						'rest' => true,
+					],
+
+					/**
+					* @OA\Parameter(
+					*     name="attachment_id",
+					*     description="Attachment ID.",
+					*     in="path",
+					*     required=true,
+					*     @OA\Schema(type="integer"),
+					* ),
+					* @OA\Get(
+					*     path="/attachments/{attachment_id}",
+					*     summary="Get an attachment",
+					*     description="Gets an attachment with its file URL and the entry field it belongs to. Available only to users with the administrator or editor role.",
+					*     tags={"Attachments"},
+					*     @OA\Parameter(ref="#/components/parameters/attachment_id"),
+					*     @OA\Response(
+					*       response="200",
+					*       description="Attachment details.",
+					*       @OA\JsonContent(
+					*         @OA\Property(
+					*           property="data",
+					*           type="object",
+					*           @OA\Property(property="id", type="integer", description="Attachment ID."),
+					*           @OA\Property(property="title", type="string", description="File title."),
+					*           @OA\Property(property="alt_text", type="string", description="Alternative text of the image."),
+					*           @OA\Property(property="mime_type", type="string", description="File type."),
+					*           @OA\Property(property="sort_order", type="integer", description="Sort order."),
+					*           @OA\Property(property="parent_model", type="string", description="Entry type."),
+					*           @OA\Property(property="parent_field", type="string", description="Entry field name."),
+					*           @OA\Property(property="parent", type="integer", description="Entry ID."),
+					*           @OA\Property(property="user", type="integer", description="ID of the user who uploaded the file."),
+					*           @OA\Property(property="url", type="string", description="File URL.")
+					*         )
+					*       )
+					*     )
+					* )
+					*/
+					'attachment_resource'      => [
+						'base'   => 'attachments_resource',
+						'path'   => '/(?P&lt;attachment_id>\d+)',
+						'method' => 'GET',
+						'action' => [ $this, 'get_attachment' ],
+						'rest'   => true,
+
+						'mcp'    => [
+							'label'       => hivepress()->translator->get_string( 'view_attachment' ),
+							'description' => 'Gets an attachment with its file URL and the entry field it belongs to.',
+						],
+					],
+
+					/**
+					 * @OA\Post(
+					 *     path="/attachments",
+					 *     summary="Upload an attachment",
+					 *     description="Uploads a file and attaches it to a field of an entry, such as listing images or a profile image. The file is sent as multipart form data, while administrators can also provide the file URL instead. Users can upload files to their own entries that they can still edit, while administrators and editors can upload files to any entry. The allowed file formats, size and number of files depend on the field, and uploading to a single-file field replaces the current file.",
+					 *     tags={"Attachments"},
+					 *     @OA\RequestBody(
+					 *       @OA\MediaType(
+					 *         mediaType="multipart/form-data",
+					 *         @OA\Schema(
+					 *           required={"parent", "parent_model", "parent_field", "file"},
+					 *           @OA\Property(property="parent", type="integer", description="Entry ID."),
+					 *           @OA\Property(property="parent_model", type="string", description="Entry type (e.g. `listing` or `user`)."),
+					 *           @OA\Property(property="parent_field", type="string", description="Entry field name (e.g. `images` or `image`)."),
+					 *           @OA\Property(property="file", type="string", format="binary", description="File contents.")
+					 *         )
+					 *       ),
+					 *       @OA\MediaType(
+					 *         mediaType="application/json",
+					 *         @OA\Schema(
+					 *           required={"parent", "parent_model", "parent_field", "url"},
+					 *           @OA\Property(property="parent", type="integer", description="Entry ID."),
+					 *           @OA\Property(property="parent_model", type="string", description="Entry type (e.g. `listing` or `user`)."),
+					 *           @OA\Property(property="parent_field", type="string", description="Entry field name (e.g. `images` or `image`)."),
+					 *           @OA\Property(property="url", type="string", format="uri", description="File URL, available only to administrators.")
+					 *         )
+					 *       )
+					 *     ),
+					 *     @OA\Response(
+					 *       response="201",
+					 *       description="Attachment uploaded.",
+					 *       @OA\JsonContent(
+					 *         @OA\Property(
+					 *           property="data",
+					 *           type="object",
+					 *           @OA\Property(property="id", type="integer", description="Attachment ID.")
+					 *         )
+					 *       )
+					 *     )
+					 * )
+					 */
+					'attachment_upload_action' => [
+						'base'     => 'attachments_resource',
+						'method'   => 'POST',
+						'action'   => [ $this, 'upload_attachment' ],
+						'throttle' => 50,
+						'rest'     => true,
+
+						'mcp'      => [
+							'label'        => hivepress()->translator->get_string( 'upload_attachment' ),
+							'description'  => 'Downloads a file from a public URL, attaches it to a file field of an entry and returns the attachment ID. The field limits the file formats, size and number of files, and uploading to a single-file field replaces its current file. Available only to administrators.',
+
+							'input_schema' => [
+								'properties' => [
+									'parent'       => [
+										'type'        => 'integer',
+										'minimum'     => 1,
+										'description' => 'ID of the entry to attach the file to.',
+									],
+
+									'parent_model' => [
+										'type'        => 'string',
+										'description' => 'Entry type, such as `listing` or `vendor`.',
+									],
+
+									'parent_field' => [
+										'type'        => 'string',
+										'description' => 'Name of the entry file field, such as `images` for listings.',
+									],
+
+									'url'          => [
+										'type'   => 'string',
+										'format' => 'uri',
+									],
+								],
+
+								'required'   => [ 'parent', 'parent_model', 'parent_field', 'url' ],
+							],
+						],
+					],
+
+					/**
+					 * @OA\Post(
+					 *     path="/attachments/{attachment_id}",
+					 *     summary="Update an attachment",
+					 *     description="Updates only the provided attachment fields, while other fields keep their values. Users can update only the `sort_order` field of attachments of their own entries that they can still edit, while administrators and editors can update any attachment and also its `title` and `alt_text` fields.",
+					 *     tags={"Attachments"},
+					 *     @OA\Parameter(ref="#/components/parameters/attachment_id"),
+					 *     @OA\RequestBody(
+					 *       @OA\JsonContent(
+					 *         @OA\Property(property="sort_order", type="integer", minimum=0, description="Sort order, starting from 0."),
+					 *         @OA\Property(property="title", type="string", description="File title, available only to administrators and editors."),
+					 *         @OA\Property(property="alt_text", type="string", description="Alternative text of the image, available only to administrators and editors."),
+					 *       ),
+					 *     ),
+					 *     @OA\Response(
+					 *       response="200",
+					 *       description="Attachment updated.",
+					 *       @OA\JsonContent(
+					 *         @OA\Property(
+					 *           property="data",
+					 *           type="object",
+					 *           @OA\Property(property="id", type="integer", description="Attachment ID.")
+					 *         )
+					 *       )
+					 *     )
+					 * )
+					 */
+					'attachment_update_action' => [
+						'base'     => 'attachment_resource',
+						'method'   => 'POST',
+						'action'   => [ $this, 'update_attachment' ],
+						'throttle' => 100,
+						'rest'     => true,
+
+						'mcp'      => [
+							'label'        => hivepress()->translator->get_string( 'update_attachment' ),
+							'description'  => 'Updates only the provided attachment fields.',
+
+							'input_schema' => [
+								'properties' => [
+									'sort_order' => [
+										'type'        => 'integer',
+										'minimum'     => 0,
+										'description' => 'Position among the files of the same field, lower values first.',
+									],
+
+									'title'      => [
+										'type'      => 'string',
+										'maxLength' => 256,
+									],
+
+									'alt_text'   => [
+										'type'      => 'string',
+										'maxLength' => 256,
+									],
+								],
+							],
+						],
+					],
+
+					/**
+					 * @OA\Delete(
+					 *     path="/attachments/{attachment_id}",
+					 *     summary="Delete an attachment",
+					 *     description="Permanently deletes an attachment. Users can delete attachments of their own entries that they can still edit, such as draft or published ones, while administrators and editors can delete any attachment. The only file of a required single-file field can't be deleted, upload a new file to replace it instead.",
+					 *     tags={"Attachments"},
+					 *     @OA\Parameter(ref="#/components/parameters/attachment_id"),
+					 *     @OA\Response(response="204", description="Attachment deleted.")
+					 * )
+					 */
+					'attachment_delete_action' => [
+						'base'     => 'attachment_resource',
+						'method'   => 'DELETE',
+						'action'   => [ $this, 'delete_attachment' ],
+						'throttle' => 50,
+						'rest'     => true,
+
+						'mcp'      => [
+							'label'       => hivepress()->translator->get_string( 'delete_attachment' ),
+							'description' => 'Permanently deletes an attachment and its file. The only file of a required single-file field can\'t be deleted, so upload a replacement instead.',
+						],
+					],
+				],
+			],
+			$args
+		);
+
+		parent::__construct( $args );
+	}
+
+	/**
+	 * Gets attachment.
+	 *
+	 * @param WP_REST_Request $request API request.
+	 * @return WP_Rest_Response
+	 */
+	public function get_attachment( $request ) {
+
+		// Check authentication.
+		if ( ! is_user_logged_in() ) {
+			return hp\rest_error( 401 );
+		}
+
+		// Check permissions.
+		if ( ! current_user_can( 'edit_others_posts' ) ) {
+			return hp\rest_error( 403 );
+		}
+
+		// Get attachment.
+		$attachment = Models\Attachment::query()->get_by_id( $request->get_param( 'attachment_id' ) );
+
+		if ( empty( $attachment ) ) {
+			return hp\rest_error( 404 );
+		}
+
+		// Get parent object.
+		$parent = $attachment->get_parent();
+
+		if ( empty( $parent ) ) {
+			return hp\rest_error( 404 );
+		}
+
+		// Get parent field.
+		$parent_field = hp\get_array_value( $parent->_get_fields(), $attachment->get_parent_field() );
+
+		if ( empty( $parent_field ) || $parent_field::get_meta( 'name' ) !== 'attachment_upload' ) {
+			return hp\rest_error( 404 );
+		}
+
+		// Check permissions.
+		if ( ! hivepress()->attachment->is_manageable_parent( $parent ) ) {
+			return hp\rest_error( 403 );
+		}
+
+		// Set response.
+		$response = $attachment->serialize();
+
+		// Set parent ID.
+		$response['parent'] = $attachment->get_parent__id();
+
+		unset( $response['parent__id'] );
+
+		return hp\rest_response(
+			200,
+			array_merge(
+				[ 'id' => $attachment->get_id() ],
+				$response,
+				[ 'url' => $attachment->get_url() ]
+			)
+		);
+	}
+
+	/**
+	 * Uploads attachment.
+	 *
+	 * @param WP_REST_Request $request API request.
+	 * @return WP_Rest_Response
+	 */
+	public function upload_attachment( $request ) {
+
+		// Check authentication.
+		if ( ! is_user_logged_in() ) {
+			return hp\rest_error( 401 );
+		}
+
+		// Get parent model.
+		$parent_model = hp\create_class_instance( '\HivePress\Models\\' . sanitize_key( $request->get_param( 'parent_model' ) ) );
+
+		if ( empty( $parent_model ) ) {
+			return hp\rest_error( 400 );
+		}
+
+		// Get parent object.
+		$parent = $parent_model->query()->get_by_id( $request->get_param( 'parent' ) );
+
+		if ( empty( $parent ) ) {
+			return hp\rest_error( 400 );
+		}
+
+		// Get parent field.
+		$parent_field = hp\get_array_value( $parent->_get_fields(), sanitize_key( $request->get_param( 'parent_field' ) ) );
+
+		if ( empty( $parent_field ) || $parent_field::get_meta( 'name' ) !== 'attachment_upload' ) {
+			return hp\rest_error( 400 );
+		}
+
+		// Check permissions.
+		if ( ! hivepress()->attachment->is_manageable_parent( $parent ) &amp;&amp; ! hivepress()->attachment->is_editable_parent( $parent, $parent_field->get_name() ) ) {
+			return hp\rest_error( 403 );
+		}
+
+		// Get attachments.
+		$attachments = Models\Attachment::query()->filter(
+			[
+				'parent_model' => $parent::_get_meta( 'name' ),
+				'parent_field' => $parent_field->get_name(),
+				'parent'       => $parent->get_id(),
+			]
+		)->get();
+
+		// Check attachment limit.
+		if ( $parent_field->is_multiple() &amp;&amp; $attachments->count() >= $parent_field->get_max_files() ) {
+			return hp\rest_error( 403, sprintf( hivepress()->translator->get_string( 'only_up_to_n_files_can_be_uploaded' ), number_format_i18n( $parent_field->get_max_files() ) ) );
+		}
+
+		// Get file.
+		$file = null;
+
+		require_once ABSPATH . 'wp-admin/includes/image.php';
+		require_once ABSPATH . 'wp-admin/includes/file.php';
+		require_once ABSPATH . 'wp-admin/includes/media.php';
+
+		if ( isset( $_FILES['file'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Missing -- REST API request; WordPress requires a valid REST nonce for cookie authentication, otherwise the user is not logged in.
+			if ( ! is_string( hp\get_array_value( $_FILES['file'], 'tmp_name' ) ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- REST API request with WordPress REST nonce check; only the value type is checked.
+				return hp\rest_error( 400 );
+			}
+
+			$file = $_FILES['file']; // phpcs:ignore WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- REST API request with WordPress REST nonce check; the file type is validated by wp_check_filetype_and_ext() in is_valid_file() and by media_handle_upload().
+
+			// Check file.
+			$error = hivepress()->attachment->get_file_error( $file, $parent_field );
+
+			if ( $error ) {
+				return hp\rest_error( 400, $error );
+			}
+		} elseif ( current_user_can( 'manage_options' ) &amp;&amp; is_string( $request->get_param( 'url' ) ) ) {
+
+			// Download file.
+			$file = hivepress()->attachment->download_file( $request->get_param( 'url' ), $parent_field );
+
+			if ( is_wp_error( $file ) ) {
+				return hp\rest_error( 400, $file->get_error_messages() );
+			}
+		}
+
+		if ( ! $file ) {
+			return hp\rest_error( 400 );
+		}
+
+		// Get file callback.
+		$file_callback = null;
+
+		if ( $parent_field->is_protected() ) {
+			$file_callback = function ( $dir, $filename, $ext ) {
+				if ( strlen( (string) $filename ) ) {
+
+					/**
+					 * Filters the filename of a file uploaded to a protected attachment field. By default, a random suffix is added to the filename, so the file URL can't be guessed. Make sure the returned filename is unique, otherwise an existing file may be overwritten.
+					 *
+					 * @hook hivepress/v1/models/attachment/filename
+					 * @param {string} $filename Filename, including the extension.
+					 * @param {string} $ext File extension, with a leading dot.
+					 * @param {string} $dir Upload directory path.
+					 * @return {string} Filename.
+					 */
+					$filename = apply_filters( 'hivepress/v1/models/attachment/filename', $filename, $ext, $dir );
+				}
+
+				return $filename;
+			};
+		}
+
+		// Get parent ID.
+		$parent_id = 0;
+
+		if ( $parent::_get_meta( 'type' ) === 'post' ) {
+			$parent_id = $parent->get_id();
+		}
+
+		// Get upload overrides.
+		$overrides = [
+			'test_form'                => false,
+			'unique_filename_callback' => $file_callback,
+		];
+
+		// Upload attachment.
+		if ( isset( $_FILES['file'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Missing -- REST API request with WordPress REST nonce check.
+			$attachment_id = media_handle_upload( 'file', $parent_id, [], $overrides );
+		} else {
+			$attachment_id = media_handle_sideload( $file, $parent_id );
+
+			if ( is_wp_error( $attachment_id ) ) {
+				wp_delete_file( $file['tmp_name'] );
+			}
+		}
+
+		if ( is_wp_error( $attachment_id ) ) {
+			return hp\rest_error( 400, $attachment_id->get_error_messages() );
+		}
+
+		// Get attachment.
+		$attachment = Models\Attachment::query()->get_by_id( $attachment_id );
+
+		// Update attachment.
+		$attachment->fill(
+			[
+				'sort_order'   => $attachments->count(),
+				'parent_model' => $parent::_get_meta( 'name' ),
+				'parent_field' => $parent_field->get_name(),
+				'parent'       => $parent->get_id(),
+			]
+		);
+
+		if ( ! $attachment->save( [ 'sort_order', 'parent_model', 'parent_field', 'parent' ] ) ) {
+			return hp\rest_error( 400, $attachment->_get_errors() );
+		}
+
+		if ( ! $parent_field->is_multiple() ) {
+
+			// Delete attachments.
+			$attachments->filter(
+				[
+					'id__not_in' => [ $attachment->get_id() ],
+				]
+			)->delete();
+
+			// Update parent object.
+			$parent->fill(
+				[
+					$parent_field->get_name() => $attachment->get_id(),
+				]
+			)->save( [ $parent_field->get_name() ] );
+		} else {
+
+			// Fire update action.
+			do_action( 'hivepress/v1/models/' . $attachment->get_parent_model() . '/update_' . $attachment->get_parent_field(), $attachment->get_parent__id() );
+		}
+
+		// Render attachment.
+		$data = [
+			'id' => $attachment->get_id(),
+		];
+
+		if ( $request->get_param( 'render' ) ) {
+			$data['html'] = $parent_field->render_attachment( $attachment );
+		}
+
+		return hp\rest_response( 201, $data );
+	}
+
+	/**
+	 * Updates attachment.
+	 *
+	 * @param WP_REST_Request $request API request.
+	 * @return WP_Rest_Response
+	 */
+	public function update_attachment( $request ) {
+
+		// Check authentication.
+		if ( ! is_user_logged_in() ) {
+			return hp\rest_error( 401 );
+		}
+
+		// Get attachment.
+		$attachment = Models\Attachment::query()->get_by_id( $request->get_param( 'attachment_id' ) );
+
+		if ( empty( $attachment ) ) {
+			return hp\rest_error( 404 );
+		}
+
+		// Get parent object.
+		$parent = $attachment->get_parent();
+
+		if ( empty( $parent ) ) {
+			return hp\rest_error( 404 );
+		}
+
+		// Check permissions.
+		$manageable = hivepress()->attachment->is_manageable_parent( $parent );
+
+		if ( ! $manageable &amp;&amp; ! hivepress()->attachment->is_editable_parent( $parent, $attachment->get_parent_field() ) ) {
+			return hp\rest_error( 403 );
+		}
+
+		// Get parent field.
+		$parent_field = hp\get_array_value( $parent->_get_fields(), $attachment->get_parent_field() );
+
+		if ( empty( $parent_field ) || $parent_field::get_meta( 'name' ) !== 'attachment_upload' ) {
+			return hp\rest_error( 404 );
+		}
+
+		// Get values.
+		$values = array_intersect_key(
+			$request->get_params(),
+			array_flip( $manageable ? [ 'sort_order', 'title', 'alt_text' ] : [ 'sort_order' ] )
+		);
+
+		if ( ! $values ) {
+			return hp\rest_error( 400 );
+		}
+
+		// Update attachment.
+		if ( ! $attachment->fill( $values )->save( array_keys( $values ) ) ) {
+			return hp\rest_error( 400, $attachment->_get_errors() );
+		}
+
+		// Fire update action.
+		do_action( 'hivepress/v1/models/' . $attachment->get_parent_model() . '/update_' . $attachment->get_parent_field(), $attachment->get_parent__id() );
+
+		return hp\rest_response(
+			200,
+			[
+				'id' => $attachment->get_id(),
+			]
+		);
+	}
+
+	/**
+	 * Deletes attachment.
+	 *
+	 * @param WP_REST_Request $request API request.
+	 * @return WP_Rest_Response
+	 */
+	public function delete_attachment( $request ) {
+
+		// Check authentication.
+		if ( ! is_user_logged_in() ) {
+			return hp\rest_error( 401 );
+		}
+
+		// Get attachment.
+		$attachment = Models\Attachment::query()->get_by_id( $request->get_param( 'attachment_id' ) );
+
+		if ( empty( $attachment ) ) {
+			return hp\rest_error( 404 );
+		}
+
+		// Get parent object.
+		$parent = $attachment->get_parent();
+
+		if ( empty( $parent ) ) {
+			return hp\rest_error( 404 );
+		}
+
+		// Check permissions.
+		if ( ! hivepress()->attachment->is_manageable_parent( $parent ) &amp;&amp; ! hivepress()->attachment->is_editable_parent( $parent, $attachment->get_parent_field() ) ) {
+			return hp\rest_error( 403 );
+		}
+
+		// Get parent field.
+		$parent_field = hp\get_array_value( $parent->_get_fields(), $attachment->get_parent_field() );
+
+		if ( empty( $parent_field ) || $parent_field::get_meta( 'name' ) !== 'attachment_upload' ) {
+			return hp\rest_error( 404 );
+		}
+
+		// Check requirements.
+		if ( $parent_field->is_required() &amp;&amp; ! $parent_field->is_multiple() ) {
+			return hp\rest_error( 403, sprintf( hivepress()->translator->get_string( 'field_is_required' ), $parent_field->get_label( true ) ) );
+		}
+
+		// Delete attachment.
+		if ( ! $attachment->delete() ) {
+			return hp\rest_error( 400 );
+		}
+
+		// Fire update action.
+		do_action( 'hivepress/v1/models/' . $attachment->get_parent_model() . '/update_' . $attachment->get_parent_field(), $attachment->get_parent__id() );
+
+		return hp\rest_response( 204 );
+	}
+}
+</code></pre>
+        </article>
+    </section>
+
+
+
+
+			</main>
+			<nav class="site-sidebar">
+				<h2><a href="index.html">Home</a></h2><h3>Actions</h3><ul><li><a href="hivepress_v1_activate.html">hivepress/v1/activate</a></li><li><a href="hivepress_v1_deactivate.html">hivepress/v1/deactivate</a></li><li><a href="hivepress_v1_emails_%257Bemail_name%257D_send.html">hivepress/v1/emails/{email_name}/send</a></li><li><a href="hivepress_v1_models_comment_%257Baction_type%257D.html">hivepress/v1/models/comment/{action_type}</a></li><li><a href="hivepress_v1_models_post_update_terms.html">hivepress/v1/models/post/update_terms</a></li><li><a href="hivepress_v1_models_post_%257Baction_type%257D.html">hivepress/v1/models/post/{action_type}</a></li><li><a href="hivepress_v1_models_term_%257Baction_type%257D.html">hivepress/v1/models/term/{action_type}</a></li><li><a href="hivepress_v1_models_user_login.html">hivepress/v1/models/user/login</a></li><li><a href="hivepress_v1_models_user_register.html">hivepress/v1/models/user/register</a></li><li><a href="hivepress_v1_models_user_update_%257Bfield_name%257D.html">hivepress/v1/models/user/update_{field_name}</a></li><li><a href="hivepress_v1_models_user_verify.html">hivepress/v1/models/user/verify</a></li><li><a href="hivepress_v1_models_user_%257Baction_type%257D.html">hivepress/v1/models/user/{action_type}</a></li><li><a href="hivepress_v1_models_%257Bmodel_name%257D_query.html">hivepress/v1/models/{model_name}/query</a></li><li><a href="hivepress_v1_models_%257Bmodel_name%257D_relate.html">hivepress/v1/models/{model_name}/relate</a></li><li><a href="hivepress_v1_models_%257Bmodel_name%257D_search.html">hivepress/v1/models/{model_name}/search</a></li><li><a href="hivepress_v1_models_%257Bmodel_name%257D_update_status.html">hivepress/v1/models/{model_name}/update_status</a></li><li><a href="hivepress_v1_models_%257Bmodel_name%257D_update_%257Bfield_name%257D.html">hivepress/v1/models/{model_name}/update_{field_name}</a></li><li><a href="hivepress_v1_models_%257Bmodel_name%257D_%257Baction_type%257D.html">hivepress/v1/models/{model_name}/{action_type}</a></li><li><a href="hivepress_v1_setup.html">hivepress/v1/setup</a></li><li><a href="hivepress_v1_update.html">hivepress/v1/update</a></li><li><a href="hivepress_v2_models_user_%257Baction_type%257D.html">hivepress/v2/models/user/{action_type}</a></li></ul><h3>Filters</h3><ul><li><a href="hivepress_v1_admin_notices.html">hivepress/v1/admin_notices</a></li><li><a href="hivepress_v1_blocks_%257Bblock_type%257D.html">hivepress/v1/blocks/{block_type}</a></li><li><a href="hivepress_v1_blocks_%257Bblock_type%257D_meta.html">hivepress/v1/blocks/{block_type}/meta</a></li><li><a href="hivepress_v1_components_attribute_models.html">hivepress/v1/components/attribute/models</a></li><li><a href="hivepress_v1_components_editor_preview.html">hivepress/v1/components/editor/preview</a></li><li><a href="hivepress_v1_components_request_context.html">hivepress/v1/components/request/context</a></li><li><a href="hivepress_v1_emails_%257Bemail_name%257D.html">hivepress/v1/emails/{email_name}</a></li><li><a href="hivepress_v1_emails_%257Bemail_name%257D_meta.html">hivepress/v1/emails/{email_name}/meta</a></li><li><a href="hivepress_v1_extensions.html">hivepress/v1/extensions</a></li><li><a href="hivepress_v1_fields_field_options.html">hivepress/v1/fields/field/options</a></li><li><a href="hivepress_v1_fields_%257Bfield_type%257D.html">hivepress/v1/fields/{field_type}</a></li><li><a href="hivepress_v1_fields_%257Bfield_type%257D_display_value.html">hivepress/v1/fields/{field_type}/display_value</a></li><li><a href="hivepress_v1_fields_%257Bfield_type%257D_meta.html">hivepress/v1/fields/{field_type}/meta</a></li><li><a href="hivepress_v1_forms_%257Bform_name%257D.html">hivepress/v1/forms/{form_name}</a></li><li><a href="hivepress_v1_forms_%257Bform_name%257D_errors.html">hivepress/v1/forms/{form_name}/errors</a></li><li><a href="hivepress_v1_forms_%257Bform_name%257D_meta.html">hivepress/v1/forms/{form_name}/meta</a></li><li><a href="hivepress_v1_menus_%257Bmenu_name%257D.html">hivepress/v1/menus/{menu_name}</a></li><li><a href="hivepress_v1_menus_%257Bmenu_name%257D_items.html">hivepress/v1/menus/{menu_name}/items</a></li><li><a href="hivepress_v1_menus_%257Bmenu_name%257D_meta.html">hivepress/v1/menus/{menu_name}/meta</a></li><li><a href="hivepress_v1_meta_boxes_%257Bmeta_box_name%257D.html">hivepress/v1/meta_boxes/{meta_box_name}</a></li><li><a href="hivepress_v1_models_attachment_filename.html">hivepress/v1/models/attachment/filename</a></li><li><a href="hivepress_v1_models_%257Bmodel_name%257D.html">hivepress/v1/models/{model_name}</a></li><li><a href="hivepress_v1_models_%257Bmodel_name%257D_attributes.html">hivepress/v1/models/{model_name}/attributes</a></li><li><a href="hivepress_v1_models_%257Bmodel_name%257D_errors.html">hivepress/v1/models/{model_name}/errors</a></li><li><a href="hivepress_v1_models_%257Bmodel_name%257D_fields.html">hivepress/v1/models/{model_name}/fields</a></li><li><a href="hivepress_v1_models_%257Bmodel_name%257D_meta.html">hivepress/v1/models/{model_name}/meta</a></li><li><a href="hivepress_v1_routes.html">hivepress/v1/routes</a></li><li><a href="hivepress_v1_templates_%257Btemplate_name%257D.html">hivepress/v1/templates/{template_name}</a></li><li><a href="hivepress_v1_templates_%257Btemplate_name%257D_blocks.html">hivepress/v1/templates/{template_name}/blocks</a></li><li><a href="hivepress_v1_templates_%257Btemplate_name%257D_meta.html">hivepress/v1/templates/{template_name}/meta</a></li><li><a href="hivepress_v1_%257Bconfig_name%257D.html">hivepress/v1/{config_name}</a></li></ul>
+			</nav>
+			<div class="clear"></div>
+		</div>
+
+		<script>prettyPrint();</script>
+		<script src="scripts/linenumber.js"></script>
+	</body>
+</html>
